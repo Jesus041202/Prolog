@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Sistema de Inscripción - Tau Prolog + Bootstrap</title>
+  <script src="https://cdn.jsdelivr.net/npm/tau-prolog@0.3.4/modules/core.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tau-prolog@0.3.4/modules/lists.js"></script>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background-color: #f7f9fb; padding: 30px; }
+    .card { border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="card p-4">
+    <h2 class="text-center mb-4">🎓 Sistema de Inscripción de Cursos</h2>
+
+    <!-- Selección de alumno -->
+    <div class="mb-3">
+      <label for="alumno" class="form-label">Selecciona un alumno:</label>
+      <select id="alumno" class="form-select" onchange="mostrarCursosAprobados()">
+        <option value="juan">Juan</option>
+        <option value="maria">María</option>
+        <option value="carlos">Carlos</option>
+      </select>
+    </div>
+
+    <!-- Lista de cursos aprobados -->
+    <div class="mb-3">
+      <h5>Cursos aprobados:</h5>
+      <div id="lista-cursos" class="ms-3"></div>
+      <button class="btn btn-success mt-2" onclick="guardarAprobados()">💾 Guardar cursos aprobados</button>
+    </div>
+
+    <!-- Botones principales -->
+    <div class="d-flex gap-2 mb-3">
+      <button class="btn btn-primary" onclick="consultar()">Consultar cursos disponibles</button>
+    </div>
+
+    <!-- Resultado -->
+    <div id="resultado"></div>
+  </div>
+</div>
+
+<script>
+// ===============================
+// BASE DE CONOCIMIENTO PROLOG
+// ===============================
+let base = `
+curso('Matemáticas I', mat1).
+curso('Matemáticas II', mat2).
+curso('Programación I', prog1).
+curso('Programación II', prog2).
+curso('Bases de Datos', bd).
+curso('Inteligencia Artificial', ia).
+
+prerequisito(mat2, mat1).
+prerequisito(prog2, prog1).
+prerequisito(bd, prog1).
+prerequisito(ia, bd).
+
+aprobado(juan, mat1).
+aprobado(juan, prog1).
+
+aprobado(maria, mat1).
+aprobado(maria, prog1).
+aprobado(maria, bd).
+
+aprobado(carlos, mat1).
+
+% Un alumno puede inscribirse si:
+% - El curso no está aprobado
+% - Todos sus prerequisitos sí están aprobados
+puede_inscribirse(Alumno, Curso, Nombre) :-
+    curso(Nombre, Curso),
+    \\+ aprobado(Alumno, Curso),
+    \\+ (prerequisito(Curso, Previo), \\+ aprobado(Alumno, Previo)).
+`;
+
+// ===============================
+// DATOS BASE PARA LOS CURSOS
+// ===============================
+const cursos = [
+  { nombre: "Matemáticas I", clave: "mat1" },
+  { nombre: "Matemáticas II", clave: "mat2" },
+  { nombre: "Programación I", clave: "prog1" },
+  { nombre: "Programación II", clave: "prog2" },
+  { nombre: "Bases de Datos", clave: "bd" },
+  { nombre: "Inteligencia Artificial", clave: "ia" }
+];
+
+// ===============================
+// MOSTRAR CURSOS APROBADOS (CHECKBOXES)
+// ===============================
+function mostrarCursosAprobados() {
+  const alumno = document.getElementById("alumno").value;
+  const div = document.getElementById("lista-cursos");
+  div.innerHTML = "";
+
+  cursos.forEach(curso => {
+    const id = `${alumno}-${curso.clave}`;
+    const aprobado = base.includes(`aprobado(${alumno}, ${curso.clave}).`);
+    div.innerHTML += `
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="${id}" value="${curso.clave}" ${aprobado ? "checked" : ""}>
+        <label class="form-check-label" for="${id}">${curso.nombre}</label>
+      </div>
+    `;
+  });
+}
+
+// ===============================
+// GUARDAR CURSOS APROBADOS
+// ===============================
+function guardarAprobados() {
+  const alumno = document.getElementById("alumno").value;
+
+  // Elimina los aprobados actuales del alumno
+  base = base.replace(new RegExp(`aprobado\\(${alumno}, [^)]+\\)\\.\\n?`, "g"), "");
+
+  // Agrega los nuevos seleccionados
+  const seleccionados = Array.from(document.querySelectorAll("#lista-cursos input:checked"))
+    .map(chk => chk.value);
+
+  seleccionados.forEach(curso => {
+    base += `\naprobado(${alumno}, ${curso}).`;
+  });
+
+  alert(`✅ Se actualizaron los cursos aprobados de ${capitalizar(alumno)}.`);
+}
+
+// ===============================
+// CONSULTAR CURSOS DISPONIBLES
+// ===============================
+function consultar() {
+  const alumno = document.getElementById("alumno").value;
+  const session = pl.create(1000);
+
+  session.consult(base, {
+    success: function() {
+      const query = `puede_inscribirse(${alumno}, Curso, Nombre).`;
+      const resultados = [];
+
+      session.query(query, {
+        success: function() {
+          session.answers(answer => {
+            if (answer !== false && answer !== null) {
+              resultados.push(session.format_answer(answer));
+            } else {
+              mostrarResultados(alumno, resultados);
+            }
+          });
+        },
+        error: err => console.error("Error en la consulta:", err)
+      });
+    },
+    error: err => console.error("Error al cargar la base de conocimiento:", err)
+  });
+}
+
+// ===============================
+// MOSTRAR RESULTADOS EN HTML
+// ===============================
+function mostrarResultados(alumno, lista) {
+  const div = document.getElementById("resultado");
+
+  if (lista.length === 0) {
+    div.innerHTML = `<div class='alert alert-warning'><strong>${capitalizar(alumno)}</strong> no tiene cursos disponibles para inscribirse.</div>`;
+  } else {
+    let html = `<h4>Cursos que puede inscribir ${capitalizar(alumno)}:</h4><ul class='list-group'>`;
+    lista.forEach(respuesta => {
+      const nombre = respuesta.match(/Nombre = '([^']+)'/);
+      if (nombre) html += `<li class='list-group-item'>${nombre[1]}</li>`;
+    });
+    html += "</ul>";
+    div.innerHTML = html;
+  }
+}
+
+// ===============================
+// UTILIDAD
+// ===============================
+function capitalizar(texto) {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+// ===============================
+// Inicializar
+// ===============================
+window.onload = mostrarCursosAprobados;
+</script>
+
+</body>
+</html>
